@@ -9,6 +9,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageAbortEvent;
+import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -48,6 +50,10 @@ public final class ActivityTracker implements Listener {
     private static final long DUPLICATE_ACTION_DEDUP_MILLIS = 20L;
     private static final long EXTERNAL_VELOCITY_GRACE_MILLIS = 1_500L;
     private static final long MIN_SUSPICIOUS_RECOVERY_MILLIS = 15_000L;
+    /** Swings this soon after a block break or dig start/stop belong to that dig, not to clicking. */
+    private static final long DIG_SWING_GRACE_MILLIS = 250L;
+    /** Holding attack on one block longer than this is no longer treated as normal digging. */
+    private static final long MAX_CONTINUOUS_DIG_MILLIS = 30_000L;
     private static final long SUSPICIOUS_OFFLINE_RESET_MILLIS = 24L * 60L * 60L * 1000L;
     private static final double SERVER_CORRECTION_DISTANCE_SQUARED = 16.0D;
     private static final double PURE_FALL_HORIZONTAL_SQUARED = 0.0025D;
@@ -640,7 +646,66 @@ public final class ActivityTracker implements Listener {
         if (!config.activity().suspiciousSwingTrackingEnabled()) {
             return;
         }
-        recordAction(event.getPlayer(), System.currentTimeMillis(), BehaviorSample.SWING);
+        recordSwing(event.getPlayer().getUniqueId(), System.currentTimeMillis());
+    }
+
+    /** Holding attack on a block swings every tick; those swings are digging, not clicking. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockDamage(BlockDamageEvent event) {
+        recordDigStart(event.getPlayer().getUniqueId(), System.currentTimeMillis(), event.getInstaBreak());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onBlockDamageAbort(BlockDamageAbortEvent event) {
+        recordDigEnd(event.getPlayer().getUniqueId(), System.currentTimeMillis());
+    }
+
+    /**
+     * A swing made while the player is digging a block keeps them active but is not click evidence:
+     * vanilla swings every tick while attack is held on a block, which is perfectly regular.
+     */
+    void recordSwing(UUID uuid, long nowMillis) {
+        ActivityData activityData = data.get(uuid);
+        if (activityData != null) {
+            synchronized (activityData) {
+                if (activityData.online && isDigSwing(activityData, nowMillis)) {
+                    activityData.lastGeneralActivity = nowMillis;
+                    counters.activityEventsSkipped.increment();
+                    return;
+                }
+            }
+        }
+        recordAction(uuid, nowMillis, BehaviorSample.SWING);
+    }
+
+    void recordDigStart(UUID uuid, long nowMillis, boolean instantBreak) {
+        ActivityData activityData = data.get(uuid);
+        if (activityData == null) {
+            return;
+        }
+        synchronized (activityData) {
+            activityData.digStartedMillis = instantBreak ? 0L : nowMillis;
+            activityData.lastDigEventMillis = nowMillis;
+        }
+    }
+
+    void recordDigEnd(UUID uuid, long nowMillis) {
+        ActivityData activityData = data.get(uuid);
+        if (activityData == null) {
+            return;
+        }
+        synchronized (activityData) {
+            activityData.digStartedMillis = 0L;
+            activityData.lastDigEventMillis = nowMillis;
+        }
+    }
+
+    private static boolean isDigSwing(ActivityData activityData, long nowMillis) {
+        boolean digging = activityData.digStartedMillis > 0L
+                && nowMillis - activityData.digStartedMillis <= MAX_CONTINUOUS_DIG_MILLIS;
+        boolean justDug = activityData.lastDigEventMillis > 0L
+                && nowMillis - activityData.lastDigEventMillis <= DIG_SWING_GRACE_MILLIS;
+        return digging || justDug;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -657,7 +722,9 @@ public final class ActivityTracker implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
-        recordAction(event.getPlayer(), System.currentTimeMillis(), BehaviorSample.BLOCK_BREAK);
+        long nowMillis = System.currentTimeMillis();
+        recordDigEnd(event.getPlayer().getUniqueId(), nowMillis);
+        recordAction(event.getPlayer(), nowMillis, BehaviorSample.BLOCK_BREAK);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -833,6 +900,8 @@ public final class ActivityTracker implements Listener {
         private double suspicionScore;
         private boolean suspicious;
         private long lastAnalysisMillis;
+        private long digStartedMillis;
+        private long lastDigEventMillis;
         private long lastAutomationEvidenceMillis;
         private long lastVariedActivityMillis;
         private long variedRecoveryStartMillis;
