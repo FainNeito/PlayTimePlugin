@@ -133,6 +133,71 @@ class ActivityLifecycleTest {
     }
 
     @Test
+    void heldButtonMiningSwingsAreNotClickEvidence() {
+        // Holding attack on a block swings every tick (50 ms) until the block breaks.
+        PlayerMock miner = MockBukkit.getMock().addPlayer();
+        PlayerMock clicker = MockBukkit.getMock().addPlayer();
+        ActivityTracker tracker = plugin.runtime().activityTracker();
+        long base = System.currentTimeMillis();
+        tracker.bootstrapPlayer(miner, base);
+        tracker.bootstrapPlayer(clicker, base);
+
+        long time = base + 100L;
+        for (int block = 0; block < 8; block++) {
+            tracker.recordDigStart(miner.getUniqueId(), time, false);
+            for (int tick = 0; tick < 24; tick++) {
+                tracker.recordSwing(miner.getUniqueId(), time);
+                tracker.recordSwing(clicker.getUniqueId(), time);
+                time += 50L;
+            }
+            tracker.recordDigEnd(miner.getUniqueId(), time);
+        }
+
+        assertEquals(0.0D, tracker.diagnostics(miner.getUniqueId(), time).clickRegularity());
+        assertEquals(ActivityState.ACTIVE, tracker.getState(miner.getUniqueId(), time));
+        // The same swings with no block being dug still read as an autoclicker.
+        assertTrue(tracker.diagnostics(clicker.getUniqueId(), time).clickRegularity() >= 0.985D);
+        assertEquals(ActivityState.SUSPICIOUS, tracker.getState(clicker.getUniqueId(), time));
+    }
+
+    @Test
+    void instantBreakMiningSwingsDoNotMakeAPlayerSuspicious() {
+        PlayerMock player = MockBukkit.getMock().addPlayer();
+        ActivityTracker tracker = plugin.runtime().activityTracker();
+        long base = System.currentTimeMillis();
+        tracker.bootstrapPlayer(player, base);
+
+        long time = base + 100L;
+        for (int i = 0; i < 200; i++) {
+            tracker.recordDigStart(player.getUniqueId(), time, true);
+            tracker.recordSwing(player.getUniqueId(), time);
+            time += 100L;
+        }
+
+        assertEquals(0.0D, tracker.diagnostics(player.getUniqueId(), time).clickRegularity());
+    }
+
+    @Test
+    void holdingAttackOnOneBlockPastTheDigLimitCountsAsClicking() {
+        PlayerMock player = MockBukkit.getMock().addPlayer();
+        ActivityTracker tracker = plugin.runtime().activityTracker();
+        long base = System.currentTimeMillis();
+        tracker.bootstrapPlayer(player, base);
+
+        long time = base + 100L;
+        tracker.recordDigStart(player.getUniqueId(), time, false);
+        while (time < base + 31_000L) {
+            time += 50L;
+        }
+        for (int i = 0; i < 70; i++) {
+            tracker.recordSwing(player.getUniqueId(), time);
+            time += 50L;
+        }
+
+        assertEquals(ActivityState.SUSPICIOUS, tracker.getState(player.getUniqueId(), time));
+    }
+
+    @Test
     void repeatedHeldUseStyleInteractionIsUntrustedAutomationEvidence() {
         PlayerMock player = MockBukkit.getMock().addPlayer();
         ActivityTracker tracker = plugin.runtime().activityTracker();
