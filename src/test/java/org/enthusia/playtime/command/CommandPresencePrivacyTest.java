@@ -4,6 +4,7 @@ import org.bukkit.command.Command;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.enthusia.playtime.PlayTimePlugin;
 import org.enthusia.playtime.data.model.PlayerProfile;
+import org.enthusia.playtime.util.PublicPresence;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -53,6 +54,25 @@ class CommandPresencePrivacyTest {
             targets = playtime.onTabComplete(viewer, command, "playtime", all);
             assertTrue(targets.contains("Viewer"));
             assertFalse(targets.contains(visible.getName()));
+        } finally { MockBukkit.unmock(); }
+    }
+
+    @Test void aStaffPlayerIsPublicOnlyAfterAKnownFalsePresenceCheck() {
+        ServerMock server = MockBukkit.mock();
+        try {
+            var staff = MockBukkit.createMockPlugin("EnthusiaStaff");
+            PlayerMock viewer = server.addPlayer("Viewer");
+            PlayerMock target = server.addPlayer("Subject");
+            String key = "enthusiastaff:hidden_presence";
+            assertFalse(PublicPresence.visibleTo(viewer, target));
+            assertFalse(PublicPresence.recordable(target));
+            target.setMetadata(key, new FixedMetadataValue(staff, "false"));
+            assertFalse(PublicPresence.visibleTo(viewer, target)); // untyped marker is not readiness
+            target.setMetadata(key, new FixedMetadataValue(staff, true));
+            assertFalse(PublicPresence.recordable(target));
+            target.setMetadata(key, new FixedMetadataValue(staff, false));
+            assertTrue(PublicPresence.recordable(target));
+            assertTrue(PublicPresence.visibleTo(viewer, target));
         } finally { MockBukkit.unmock(); }
     }
 
