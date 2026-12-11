@@ -1,5 +1,11 @@
 # Seen username history
 
+## Public presence privacy
+
+`/seen` uses the last confirmed public observation for every offline or concealed target. A hidden join, profile/name update, or quit cannot advance this timeline. When no public observation exists yet, it reports the same missing-record result whether the player is hidden or offline. The projection begins with new public observations; older mixed history remains in storage but does not seed it. The live online line uses current viewer visibility, checked again before the async result is delivered.
+
+Player suggestions for `/seen`, `/firstjoin`, and `/playtime` require the corresponding command permission and omit targets hidden by Staff Mode, vanish metadata, or Bukkit visibility. `/playtime` only suggests other players with `playtime.others`. Stored playtime for permitted users and historical first-join dates are not a presence check.
+
 ## Requirements and implementation
 
 Record username observations by player UUID, including every accepted observation in queued and recovered batches. Search /seen by current name, observed previous name, or UUID. Report reused names as ambiguous and show observation dates for previous names. Preserve current profiles and migrate existing data without claiming a username was observed before its stored last-seen time.

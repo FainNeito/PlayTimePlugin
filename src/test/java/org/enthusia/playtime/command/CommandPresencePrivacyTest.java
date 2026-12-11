@@ -1,0 +1,101 @@
+package org.enthusia.playtime.command;
+
+import org.bukkit.command.Command;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.enthusia.playtime.PlayTimePlugin;
+import org.enthusia.playtime.data.model.PlayerProfile;
+import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+
+class CommandPresencePrivacyTest {
+    @Test void suggestionsRespectCommandPermissionsViewerHidingAndVanishMetadata() {
+        ServerMock server = MockBukkit.mock();
+        try {
+            PlayTimePlugin plugin = MockBukkit.load(PlayTimePlugin.class);
+            PlayerMock viewer = server.addPlayer("Viewer");
+            PlayerMock visible = server.addPlayer("Visible");
+            PlayerMock hidden = server.addPlayer("Hidden");
+            PlayerMock vanished = server.addPlayer("Vanished");
+            viewer.hidePlayer(plugin, hidden);
+            vanished.setMetadata("vanished", new FixedMetadataValue(plugin, true));
+            var permissions = viewer.addAttachment(plugin);
+            permissions.setPermission("playtime.seen", false);
+            permissions.setPermission("playtime.firstjoined", false);
+            permissions.setPermission("playtime.base", false);
+            permissions.setPermission("playtime.admin.base", false);
+            permissions.setPermission("playtime.others", true);
+            Command command = mock(Command.class);
+            String[] all = {""};
+            var seen = new SeenCommand(plugin);
+            var first = new FirstJoinCommand(plugin);
+            var playtime = new PlaytimeCommand(plugin);
+            assertEquals(List.of(), seen.onTabComplete(viewer, command, "seen", all));
+            assertEquals(List.of(), first.onTabComplete(viewer, command, "firstjoin", all));
+            assertEquals(List.of(), playtime.onTabComplete(viewer, command, "playtime", all));
+            permissions.setPermission("playtime.seen", true);
+            permissions.setPermission("playtime.firstjoined", true);
+            permissions.setPermission("playtime.base", true);
+            assertEquals(List.of("Viewer", visible.getName()), seen.onTabComplete(viewer, command, "seen", all));
+            assertEquals(List.of("Viewer", visible.getName()), first.onTabComplete(viewer, command, "firstjoin", all));
+            var targets = playtime.onTabComplete(viewer, command, "playtime", all);
+            assertTrue(targets.contains(visible.getName()));
+            assertFalse(targets.contains(hidden.getName()));
+            assertFalse(targets.contains(vanished.getName()));
+            permissions.setPermission("playtime.others", false);
+            targets = playtime.onTabComplete(viewer, command, "playtime", all);
+            assertTrue(targets.contains("Viewer"));
+            assertFalse(targets.contains(visible.getName()));
+        } finally { MockBukkit.unmock(); }
+    }
+
+    @Test void hiddenAndOfflineReadSamePublicBaselineWithoutPrivateNameOrRecentSession() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        try {
+            PlayTimePlugin plugin = MockBukkit.load(PlayTimePlugin.class);
+            PlayerMock viewer = server.addPlayer("Viewer");
+            // Freeze automatic writes; the test supplies one verified public sample and one private sample.
+            plugin.runtime().writeQueue().prepareHandoff(5);
+            PlayerMock target = server.addPlayer("CurrentSecret");
+            viewer.addAttachment(plugin, "playtime.seen", true);
+            target.setMetadata("vanished", new FixedMetadataValue(plugin, true));
+            var publicTime = Instant.now().minusSeconds(10 * 86400);
+            plugin.runtime().repository().batchUpsertPlayerProfiles(List.of(
+                    new PlayerProfile(target.getUniqueId(), "PublicName", null, publicTime, true)));
+            plugin.runtime().repository().batchUpsertPlayerProfiles(List.of(
+                    new PlayerProfile(target.getUniqueId(), "CurrentSecret", null, Instant.now())));
+            assertEquals(List.of(), plugin.runtime().repository().findPublicNameObservations("CurrentSecret"));
+            String hidden = firstSeenLine(server, viewer, target.getUniqueId().toString());
+            assertTrue(hidden.contains("PublicName") && hidden.contains("Last seen"), hidden);
+            assertFalse(hidden.contains("currently online") || hidden.contains("CurrentSecret"), hidden);
+            assertTrue(firstSeenLine(server, viewer, "CurrentSecret").contains("No public last-seen record"));
+            target.disconnect();
+            String offline = firstSeenLine(server, viewer, target.getUniqueId().toString());
+            // The relative duration only changes as a function of the clock, not presence.
+            assertEquals(hidden.replaceFirst("Last seen .* ago", "Last seen"), offline.replaceFirst("Last seen .* ago", "Last seen"));
+            assertTrue(firstSeenLine(server, viewer, "CurrentSecret").contains("No public last-seen record"));
+        } finally { MockBukkit.unmock(); }
+    }
+
+    private String firstSeenLine(ServerMock server, PlayerMock viewer, String target) throws Exception {
+        while (viewer.nextMessage() != null) { }
+        assertTrue(viewer.performCommand("seen " + target));
+        for (int i = 0; i < 200; i++) {
+            server.getScheduler().performTicks(1);
+            Thread.sleep(10);
+            String message;
+            while ((message = viewer.nextMessage()) != null) {
+                if (message.contains("[Playtime]")) return message;
+            }
+        }
+        fail("No /seen result");
+        return "";
+    }
+}
