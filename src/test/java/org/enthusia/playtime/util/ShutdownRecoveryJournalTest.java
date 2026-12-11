@@ -30,7 +30,7 @@ class ShutdownRecoveryJournalTest {
                     @Override public void scheduleImmediate(Runnable task) { }
                 });
         UUID player = UUID.randomUUID();
-        queue.enqueuePlayerProfile(new PlayerProfile(player, "First", null, Instant.ofEpochSecond(100)));
+        queue.enqueuePlayerProfile(new PlayerProfile(player, "First", null, Instant.ofEpochSecond(100), true));
         queue.enqueuePlayerProfile(new PlayerProfile(player, "Second", null, Instant.ofEpochSecond(200)));
         var snapshot = queue.recoverySnapshot();
         assertEquals(java.util.List.of("First", "Second"), snapshot.batches().get(0).nameObservations()
@@ -44,6 +44,8 @@ class ShutdownRecoveryJournalTest {
         journal.replaySynchronously(repository);
         var captured = org.mockito.ArgumentCaptor.forClass(WriteBatch.class);
         verify(repository).applyWriteBatch(captured.capture());
+        assertEquals(java.util.List.of(true, false), captured.getValue().nameObservations()
+                .stream().map(PlayerProfile::publiclyObserved).toList());
         assertEquals(java.util.List.of("First", "Second"), captured.getValue().nameObservations()
                 .stream().map(PlayerProfile::username).toList());
     }

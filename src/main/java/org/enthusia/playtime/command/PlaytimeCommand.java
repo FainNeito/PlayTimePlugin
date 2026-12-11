@@ -19,6 +19,7 @@ import org.enthusia.playtime.gui.admin.AdminPlayersGui;
 import org.enthusia.playtime.gui.admin.AdminServerActivityGui;
 import org.enthusia.playtime.service.PlaytimeRuntime;
 import org.enthusia.playtime.util.NumeralTierCatalog;
+import org.enthusia.playtime.util.PublicPresence;
 import org.enthusia.playtime.util.TierColorFormatter;
 import org.enthusia.playtime.util.TimeFormats;
 
@@ -108,7 +109,16 @@ public final class PlaytimeCommand implements CommandExecutor, TabCompleter {
     }
 
     private boolean handleTargetPlaytime(CommandSender sender, PlaytimeRuntime runtime, String targetName) {
-        Player online = Bukkit.getPlayerExact(targetName);
+        if (!sender.hasPermission(BASE_PERMISSION)) {
+            send(sender, ChatColor.RED + "You don't have permission.");
+            return true;
+        }
+        Player online = PublicPresence.visibleExact(sender, targetName);
+        if (!sender.hasPermission("playtime.others") && !(sender instanceof Player viewer
+                && online != null && viewer.getUniqueId().equals(online.getUniqueId()))) {
+            send(sender, ChatColor.RED + "You don't have permission to view others' playtime.");
+            return true;
+        }
         if (online != null) {
             if (!canViewTarget(sender, online.getUniqueId())) return true;
             showPlaytime(sender, runtime, online.getUniqueId(), online.getName());
@@ -436,11 +446,11 @@ public final class PlaytimeCommand implements CommandExecutor, TabCompleter {
         List<String> result = new ArrayList<>();
         if (args.length == FIRST_ARG_COUNT) {
             addRootCompletions(sender, args[0], result);
-        } else if (args.length == SECOND_ARG_COUNT && args[0].equalsIgnoreCase(TOP_COMMAND)) {
+        } else if (args.length == SECOND_ARG_COUNT && args[0].equalsIgnoreCase(TOP_COMMAND) && sender.hasPermission(BASE_PERMISSION)) {
             addMatches(result, args[1], TOP_METRICS);
-        } else if (args.length == THIRD_ARG_COUNT && args[0].equalsIgnoreCase(TOP_COMMAND)) {
+        } else if (args.length == THIRD_ARG_COUNT && args[0].equalsIgnoreCase(TOP_COMMAND) && sender.hasPermission(BASE_PERMISSION)) {
             addMatches(result, args[2], TOP_RANGES);
-        } else if (args.length == SECOND_ARG_COUNT && args[0].equalsIgnoreCase(ADMIN_COMMAND)) {
+        } else if (args.length == SECOND_ARG_COUNT && args[0].equalsIgnoreCase(ADMIN_COMMAND) && sender.hasPermission("playtime.admin.base")) {
             addMatches(result, args[1], ADMIN_SUBCOMMANDS);
         }
         return result;
@@ -451,20 +461,14 @@ public final class PlaytimeCommand implements CommandExecutor, TabCompleter {
         addIfPermitted(result, prefix, ADMIN_COMMAND, sender.hasPermission("playtime.admin.base"));
         addIfPermitted(result, prefix, TOP_COMMAND, sender.hasPermission(BASE_PERMISSION));
         addIfPermitted(result, prefix, NUMERALS_COMMAND, sender.hasPermission(BASE_PERMISSION));
-        addOnlinePlayerMatches(result, prefix);
+        if (sender.hasPermission(BASE_PERMISSION)) {
+            result.addAll(PublicPresence.matchingNames(sender, prefix, sender.hasPermission("playtime.others")));
+        }
     }
 
     private void addIfPermitted(List<String> result, String prefix, String value, boolean permitted) {
         if (permitted && value.startsWith(prefix)) {
             result.add(value);
-        }
-    }
-
-    private void addOnlinePlayerMatches(List<String> result, String prefix) {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                result.add(player.getName());
-            }
         }
     }
 

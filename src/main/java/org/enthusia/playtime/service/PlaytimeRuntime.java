@@ -22,6 +22,7 @@ import org.enthusia.playtime.event.PlayerPlaytimeTickEvent;
 import org.enthusia.playtime.leaderboard.LeaderboardExportService;
 import org.enthusia.playtime.skin.HeadCache;
 import org.enthusia.playtime.util.AsyncWriteQueue;
+import org.enthusia.playtime.util.PublicPresence;
 import org.enthusia.playtime.util.PerformanceCounters;
 import org.enthusia.playtime.util.NumeralTierCatalog;
 import org.enthusia.playtime.util.TierColorFormatter;
@@ -334,12 +335,21 @@ public final class PlaytimeRuntime implements AutoCloseable {
         return decision;
     }
 
+    public void observePublicQuit(Player player, Instant quitAt) {
+        PlayerProfile observation = profileFor(player, quitAt);
+        if (observation.publiclyObserved()) {
+            logRejectedWrite("public quit profile", player.getUniqueId(), storageQueue.enqueuePlayerProfile(observation));
+        }
+    }
+
     public void handleQuitRecorded(Player player, Instant quitAt) {
         UUID uuid = player.getUniqueId();
         processAccrualResult(player, accrualTracker.disconnect(uuid, monotonicNanos.getAsLong(), quitAt));
         recentJoinDecisions.remove(uuid);
         tierProgress.disconnect(uuid);
         logRejectedWrite("last_seen", uuid, storageQueue.enqueueLastSeen(uuid, quitAt));
+        // Staff removes its public presence marker at MONITOR; the listener captures
+        // a visible quit snapshot before that hook, never from this late path.
         if (accrualTracker.removeIfEmpty(uuid)) {
             activities.forgetSuspiciousResetMarker(uuid);
         }
@@ -921,7 +931,7 @@ public final class PlaytimeRuntime implements AutoCloseable {
     private PlayerProfile profileFor(Player player, Instant seenAt) {
         String displayName = PlainTextComponentSerializer.plainText().serialize(player.displayName());
         String storedDisplayName = displayName.equals(player.getName()) ? null : displayName;
-        return new PlayerProfile(player.getUniqueId(), player.getName(), storedDisplayName, seenAt);
+        return new PlayerProfile(player.getUniqueId(), player.getName(), storedDisplayName, seenAt, PublicPresence.recordable(player));
     }
 
     public record RuntimeState(Map<UUID, Long> sessionStarts,

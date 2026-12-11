@@ -148,6 +148,7 @@ public final class ShutdownRecoveryJournal {
         values.put("username", profile.username());
         values.put("displayName", profile.displayName());
         values.put("seenAt", profile.seenAt().toEpochMilli());
+        if (profile.publiclyObserved()) values.put("publiclyObserved", true);
         return values;
     }
 
@@ -246,7 +247,7 @@ public final class ShutdownRecoveryJournal {
                 profiles.put(uuid, new PlayerProfile(uuid, nullableString(values.get("username")),
                         nullableString(values.get("displayName")),
                         Instant.ofEpochMilli(requiredNonNegativeLong(values.get("seenAt"),
-                                prefix + ".profiles." + uuid + ".seenAt"))));
+                                prefix + ".profiles." + uuid + ".seenAt")), Boolean.TRUE.equals(values.get("publiclyObserved"))));
             }
         }
         return profiles;
@@ -320,7 +321,8 @@ public final class ShutdownRecoveryJournal {
                 String username = nullableString(observation.get("username"));
                 if (username == null || username.isBlank()) throw invalid(prefix + ".nameObservations.username is invalid");
                 Instant seenAt = Instant.ofEpochMilli(requiredNonNegativeLong(observation.get("seenAt"), prefix + ".nameObservations.seenAt"));
-                observations.add(new PlayerProfile(uuid, username, nullableString(observation.get("displayName")), seenAt));
+                observations.add(new PlayerProfile(uuid, username, nullableString(observation.get("displayName")), seenAt,
+                        Boolean.TRUE.equals(observation.get("publiclyObserved"))));
             }
         } else {
             throw invalid(prefix + ".nameObservations is not a list");

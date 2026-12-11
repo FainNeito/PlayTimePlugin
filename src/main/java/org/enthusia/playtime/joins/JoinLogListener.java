@@ -26,6 +26,12 @@ public final class JoinLogListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void observePublicQuit(PlayerQuitEvent event) {
+        PlaytimeRuntime runtime = plugin.runtime();
+        if (runtime != null) runtime.observePublicQuit(event.getPlayer(), Instant.now());
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onQuit(PlayerQuitEvent event) {
         PlaytimeRuntime runtime = plugin.runtime();

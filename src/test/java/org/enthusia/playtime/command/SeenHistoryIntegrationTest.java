@@ -22,7 +22,7 @@ class SeenHistoryIntegrationTest {
             PlayerMock player = server.addPlayer("Current");
             viewer.addAttachment(plugin, "playtime.seen", true);
             plugin.runtime().repository().batchUpsertPlayerProfiles(List.of(
-                    new PlayerProfile(player.getUniqueId(), "OldName", null, Instant.parse("2025-01-01T00:00:00Z"))));
+                    new PlayerProfile(player.getUniqueId(), "OldName", null, Instant.parse("2025-01-01T00:00:00Z"), true)));
             while (viewer.nextMessage() != null) { }
             assertTrue(viewer.performCommand("seen OldName"));
             StringBuilder output = new StringBuilder();

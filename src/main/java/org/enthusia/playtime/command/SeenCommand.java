@@ -2,7 +2,6 @@ package org.enthusia.playtime.command;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -12,15 +11,14 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 import org.enthusia.playtime.PlayTimePlugin;
 import org.enthusia.playtime.data.PlaytimeRepository;
 import org.enthusia.playtime.service.PlaytimeRuntime;
+import org.enthusia.playtime.util.PublicPresence;
 import org.enthusia.playtime.util.TimeFormats;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.UUID;
 
 public final class SeenCommand implements CommandExecutor, TabCompleter {
@@ -53,7 +51,7 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage(PREFIX + ChatColor.RED + "Usage: /" + label + " <player>");
                 return true;
             }
-            showSeen(sender, runtime, player.getUniqueId(), player.getName(), true);
+            showTargetSeen(sender, runtime, player.getUniqueId().toString());
             return true;
         }
 
@@ -62,60 +60,31 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
     }
 
     private void showTargetSeen(CommandSender sender, PlaytimeRuntime runtime, String targetName) {
-        UUID requestedUuid = null;
-        try {
-            requestedUuid = UUID.fromString(targetName);
-        } catch (IllegalArgumentException ignored) {
-            // Most lookups use a username.
-        }
-        UUID uuid = requestedUuid;
-        Player online = uuid == null ? Bukkit.getPlayerExact(targetName) : Bukkit.getPlayer(uuid);
-        OfflinePlayer offline = uuid == null ? Bukkit.getOfflinePlayerIfCached(targetName) : null;
-        UUID fallback = online != null ? online.getUniqueId()
-                : offline != null ? offline.getUniqueId() : runtime.headCache().findUuidByName(targetName);
-        String fallbackName = online != null ? online.getName()
-                : offline != null && offline.getName() != null ? offline.getName() : targetName;
+        UUID uuid = parseUuid(targetName);
+        Player visible = uuid == null ? PublicPresence.visibleExact(sender, targetName) : null;
+        UUID visibleMatch = visible == null ? null : visible.getUniqueId();
         if (!plugin.isEnabled()) return;
         try {
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 try {
-                    var matches = uuid == null ? runtime.repository().findNameObservations(targetName) : List.<PlaytimeRepository.NameObservation>of();
-                    var ids = new ArrayList<>(matches.stream().map(PlaytimeRepository.NameObservation::uuid).distinct().toList());
-                    if (uuid == null && online != null && !ids.contains(online.getUniqueId())) {
-                        ids.add(online.getUniqueId());
+                    var ids = uuid == null
+                            ? runtime.repository().findPublicNameObservations(targetName).stream()
+                            .map(PlaytimeRepository.NameObservation::uuid).distinct().toList()
+                            : List.of(uuid);
+                    var historyById = new java.util.LinkedHashMap<UUID, List<PlaytimeRepository.NameObservation>>();
+                    for (UUID id : ids) historyById.put(id, runtime.repository().getPublicNameObservations(id));
+                    if (visibleMatch != null && !historyById.containsKey(visibleMatch)) {
+                        var history = runtime.repository().getPublicNameObservations(visibleMatch);
+                        deliver(sender, runtime, () -> {
+                            // A player found only by live lookup must still be visible at delivery.
+                            if (PublicPresence.visibleTo(sender, Bukkit.getPlayer(visibleMatch))) {
+                                historyById.put(visibleMatch, history);
+                            }
+                            sendResult(sender, runtime, targetName, historyById);
+                        });
+                    } else {
+                        deliver(sender, runtime, () -> sendResult(sender, runtime, targetName, historyById));
                     }
-                    if (ids.size() > UNIQUE_MATCH_COUNT) {
-                        var labels = new ArrayList<String>();
-                        for (UUID match : ids) {
-                            var history = runtime.repository().getNameObservations(match);
-                            String latest = history.isEmpty() ? targetName : history.get(0).username();
-                            labels.add(latest + " (" + match + ")");
-                        }
-                        deliver(sender, runtime, () -> sender.sendMessage(PREFIX + ChatColor.YELLOW
-                                + "Multiple players used " + targetName + ": " + String.join(", ", labels)
-                                + ". Use /seen <UUID>."));
-                        return;
-                    }
-                    UUID resolved = uuid != null ? uuid : ids.size() == UNIQUE_MATCH_COUNT ? ids.get(0) : fallback;
-                    if (resolved == null) {
-                        deliver(sender, runtime, () -> sender.sendMessage(PREFIX + ChatColor.RED
-                                + "No player found for '" + targetName + "'."));
-                        return;
-                    }
-                    var history = runtime.repository().getNameObservations(resolved);
-                    Optional<Instant> lastSeen = runtime.repository().getLastSeen(resolved);
-                    String name = history.isEmpty() ? fallbackName : history.get(0).username();
-                    deliver(sender, runtime, () -> {
-                        Player current = Bukkit.getPlayer(resolved);
-                        if (current != null && current.isOnline()) {
-                            String liveName = current.getName();
-                            sender.sendMessage(PREFIX + ChatColor.AQUA + liveName + ChatColor.YELLOW + " is currently online.");
-                            showHistory(sender, runtime, history, liveName);
-                        } else {
-                            sendSeen(sender, runtime, name, lastSeen);
-                            showHistory(sender, runtime, history, name);
-                        }
-                    });
                 } catch (Exception failure) {
                     plugin.getLogger().log(java.util.logging.Level.WARNING, "Failed to load username history", failure);
                     deliver(sender, runtime, () -> sender.sendMessage(PREFIX + ChatColor.RED + "Could not load player history. Try again later."));
@@ -126,15 +95,49 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void showSeen(CommandSender sender, PlaytimeRuntime runtime, UUID uuid, String name, boolean online) {
-        showTargetSeen(sender, runtime, uuid.toString());
+    private UUID parseUuid(String target) {
+        try {
+            UUID id = UUID.fromString(target);
+            return id.toString().equalsIgnoreCase(target) ? id : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private void sendResult(CommandSender sender, PlaytimeRuntime runtime, String targetName,
+                            java.util.Map<UUID, List<PlaytimeRepository.NameObservation>> historyById) {
+        if (historyById.size() > UNIQUE_MATCH_COUNT) {
+            var labels = historyById.entrySet().stream().map(entry -> {
+                var history = entry.getValue();
+                return (history.isEmpty() ? targetName : history.getFirst().username()) + " (" + entry.getKey() + ")";
+            }).toList();
+            sender.sendMessage(PREFIX + ChatColor.YELLOW + "Multiple players used " + targetName + ": "
+                    + String.join(", ", labels) + ". Use /seen <UUID>.");
+            return;
+        }
+        var match = historyById.entrySet().stream().findFirst().orElse(null);
+        Player current = match == null ? null : Bukkit.getPlayer(match.getKey());
+        if (PublicPresence.visibleTo(sender, current)) {
+            String liveName = current.getName();
+            sender.sendMessage(PREFIX + ChatColor.AQUA + liveName + ChatColor.YELLOW + " is currently online.");
+            showHistory(sender, runtime, match.getValue(), liveName);
+        } else if (match == null || match.getValue().isEmpty()) {
+            // Unknown, never publicly observed, or concealed with no public record.
+            sender.sendMessage(PREFIX + ChatColor.RED + "No public last-seen record found for '" + targetName + "'.");
+        } else {
+            var history = match.getValue();
+            var latest = history.getFirst();
+            sendSeen(sender, runtime, latest.username(), latest.lastObserved());
+            showHistory(sender, runtime, history, latest.username());
+        }
     }
 
     private void deliver(CommandSender sender, PlaytimeRuntime runtime, Runnable result) {
         if (!plugin.isEnabled()) return;
         try {
             Bukkit.getScheduler().runTask(plugin, () -> {
-                if (plugin.runtime() == runtime && (!(sender instanceof Player player) || player.isOnline())) result.run();
+                if (plugin.runtime() == runtime && sender.hasPermission("playtime.seen")
+                        && (!(sender instanceof Player player) || player.isOnline())) result.run();
             });
         } catch (IllegalPluginAccessException exception) {
             if (plugin.isEnabled()) throw exception;
@@ -153,17 +156,7 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void sendSeen(CommandSender sender, PlaytimeRuntime runtime, String name, Optional<Instant> lastSeenOpt) {
-        PlaytimeRuntime current = plugin.runtime();
-        if (current != runtime) {
-            return;
-        }
-        if (lastSeenOpt.isEmpty()) {
-            sender.sendMessage(PREFIX + ChatColor.RED + "No last-seen record found for " + name + ".");
-            return;
-        }
-
-        Instant lastSeen = lastSeenOpt.get();
+    private void sendSeen(CommandSender sender, PlaytimeRuntime runtime, String name, Instant lastSeen) {
         Instant now = Instant.now();
         long agoMillis = Math.max(0L, Duration.between(lastSeen, now).toMillis());
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MMM d, uuuu h:mm a z", Locale.US).withZone(runtime.config().joins().zoneId());
@@ -176,15 +169,7 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        List<String> result = new ArrayList<>();
-        if (args.length == TARGET_ARG_COUNT) {
-            String prefix = args[0].toLowerCase(Locale.ROOT);
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                if (player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                    result.add(player.getName());
-                }
-            }
-        }
-        return result;
+        if (args.length != TARGET_ARG_COUNT || !sender.hasPermission("playtime.seen")) return List.of();
+        return PublicPresence.matchingNames(sender, args[0], true);
     }
 }

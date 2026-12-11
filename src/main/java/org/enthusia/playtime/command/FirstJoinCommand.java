@@ -11,13 +11,13 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.enthusia.playtime.PlayTimePlugin;
 import org.enthusia.playtime.service.PlaytimeRuntime;
+import org.enthusia.playtime.util.PublicPresence;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -66,7 +66,7 @@ public final class FirstJoinCommand implements CommandExecutor, TabCompleter {
     }
 
     private void showTargetFirstJoin(CommandSender sender, PlaytimeRuntime runtime, String targetName) {
-        Player online = Bukkit.getPlayerExact(targetName);
+        Player online = PublicPresence.visibleExact(sender, targetName);
         if (online != null) {
             showFirstJoin(sender, runtime, online.getUniqueId(), online.getName());
             return;
@@ -168,15 +168,7 @@ public final class FirstJoinCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        List<String> result = new ArrayList<>();
-        if (args.length == TARGET_ARG_COUNT) {
-            String prefix = args[0].toLowerCase(Locale.ROOT);
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                if (player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                    result.add(player.getName());
-                }
-            }
-        }
-        return result;
+        if (args.length != TARGET_ARG_COUNT || !sender.hasPermission("playtime.firstjoined")) return List.of();
+        return PublicPresence.matchingNames(sender, args[0], true);
     }
 }

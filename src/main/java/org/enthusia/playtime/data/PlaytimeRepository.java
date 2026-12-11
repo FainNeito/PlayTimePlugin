@@ -84,6 +84,16 @@ public final class PlaytimeRepository {
                           PRIMARY KEY (player_uuid, username)
                         )
                         """);
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS public_name_history (
+                          player_uuid VARCHAR(36) NOT NULL,
+                          username VARCHAR(64) NOT NULL,
+                          first_observed TIMESTAMP NOT NULL,
+                          last_observed TIMESTAMP NOT NULL,
+                          PRIMARY KEY (player_uuid, username)
+                        )
+                        """);
+                // Legacy rows mix ordinary sessions and hidden sessions; never seed the public projection from them.
                 statement.executeUpdate("""
                         INSERT INTO player_name_history (player_uuid, username, first_observed, last_observed)
                         SELECT p.player_uuid, p.username, p.last_seen, p.last_seen FROM player_profiles p
@@ -256,6 +266,12 @@ public final class PlaytimeRepository {
     }
 
     private void recordNameObservations(Connection connection, java.util.Collection<PlayerProfile> profiles) throws SQLException {
+        writeNameObservations(connection, profiles, false);
+        writeNameObservations(connection, profiles, true);
+    }
+
+    private void writeNameObservations(Connection connection, java.util.Collection<PlayerProfile> profiles,
+                                       boolean publicOnly) throws SQLException {
         String sql = switch (dialect) {
             case SQLITE -> """
                     INSERT INTO player_name_history (player_uuid, username, first_observed, last_observed)
@@ -272,8 +288,11 @@ public final class PlaytimeRepository {
                       last_observed = GREATEST(last_observed, VALUES(last_observed))
                     """;
         };
+        if (publicOnly && profiles.stream().noneMatch(PlayerProfile::publiclyObserved)) return;
+        if (publicOnly) sql = sql.replace("player_name_history", "public_name_history");
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             for (PlayerProfile profile : profiles) {
+                if (publicOnly && !profile.publiclyObserved()) continue;
                 if (profile.uuid() == null || profile.username() == null || profile.username().isBlank()) continue;
                 statement.setString(1, profile.uuid().toString());
                 statement.setString(2, profile.username());
@@ -288,24 +307,40 @@ public final class PlaytimeRepository {
     public record NameObservation(UUID uuid, String username, Instant firstObserved, Instant lastObserved) { }
 
     public List<NameObservation> findNameObservations(String name) throws SQLException {
+        return findNameObservations(name, false);
+    }
+
+    public List<NameObservation> findPublicNameObservations(String name) throws SQLException {
+        return findNameObservations(name, true);
+    }
+
+    private List<NameObservation> findNameObservations(String name, boolean publicOnly) throws SQLException {
         try (Connection connection = provider.getConnection();
              PreparedStatement statement = connection.prepareStatement("""
                      SELECT player_uuid, username, first_observed, last_observed
-                     FROM player_name_history WHERE LOWER(username) = LOWER(?)
+                     FROM %s WHERE LOWER(username) = LOWER(?)
                      ORDER BY last_observed DESC, player_uuid
-                     """)) {
+                     """.formatted(publicOnly ? "public_name_history" : "player_name_history"))) {
             statement.setString(1, name);
             return readNameObservations(statement);
         }
     }
 
     public List<NameObservation> getNameObservations(UUID uuid) throws SQLException {
+        return getNameObservations(uuid, false);
+    }
+
+    public List<NameObservation> getPublicNameObservations(UUID uuid) throws SQLException {
+        return getNameObservations(uuid, true);
+    }
+
+    private List<NameObservation> getNameObservations(UUID uuid, boolean publicOnly) throws SQLException {
         try (Connection connection = provider.getConnection();
              PreparedStatement statement = connection.prepareStatement("""
                      SELECT player_uuid, username, first_observed, last_observed
-                     FROM player_name_history WHERE player_uuid = ?
-                     ORDER BY last_observed DESC, player_uuid
-                     """)) {
+                     FROM %s WHERE player_uuid = ?
+                     ORDER BY last_observed DESC, username
+                     """.formatted(publicOnly ? "public_name_history" : "player_name_history"))) {
             statement.setString(1, uuid.toString());
             return readNameObservations(statement);
         }
