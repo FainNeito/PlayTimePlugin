@@ -104,9 +104,50 @@ class CommandPresencePrivacyTest {
         } finally { MockBukkit.unmock(); }
     }
 
+    @Test void historicalFallbackRequiresInspectAndNeverReplacesPublicResults() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        try {
+            PlayTimePlugin plugin = MockBukkit.load(PlayTimePlugin.class);
+            PlayerMock viewer = server.addPlayer("Viewer");
+            var permissions = viewer.addAttachment(plugin);
+            permissions.setPermission("playtime.seen", true);
+            permissions.setPermission("enthusiastaff.inspect", false);
+            var repo = plugin.runtime().repository();
+            var id = java.util.UUID.randomUUID();
+            var old = Instant.now().minusSeconds(40 * 86400);
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(id, "OldPlayer", null, old)));
+            assertTrue(firstSeenLine(server, viewer, "oldplayer").contains("No public last-seen record"));
+            assertTrue(firstSeenLine(server, viewer, id.toString()).contains("No public last-seen record"));
+            permissions.setPermission("enthusiastaff.inspect", true);
+            assertTrue(viewer.performCommand("seen oldplayer"));
+            permissions.setPermission("enthusiastaff.inspect", false);
+            assertTrue(awaitSeenLine(server, viewer).contains("No public last-seen record"));
+            permissions.setPermission("enthusiastaff.inspect", true);
+            for (String key : List.of("oldplayer", id.toString())) {
+                String line = firstSeenLine(server, viewer, key);
+                assertTrue(line.contains("Staff history") && line.contains("OldPlayer") && line.contains("Last seen"), line);
+            }
+            repo.batchRecordJoins(List.of(new org.enthusia.playtime.data.PlaytimeRepository.JoinRecord(id, old)));
+            repo.recordLastSeen(id, old.plusSeconds(5 * 86400));
+            assertTrue(firstSeenLine(server, viewer, "OldPlayer").contains("35d "));
+            assertTrue(firstSeenLine(server, viewer, "Unknown").contains("No public last-seen record"));
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(java.util.UUID.randomUUID(), "OldPlayer", null, old)));
+            assertTrue(firstSeenLine(server, viewer, "OldPlayer").contains("Multiple players"));
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(id, "OldPlayer", null, old.plusSeconds(90), true)));
+            String line = firstSeenLine(server, viewer, "OldPlayer");
+            assertTrue(line.contains("Last seen") && !line.contains("Staff history"), line);
+            permissions.setPermission("playtime.seen", false);
+            assertTrue(firstSeenLine(server, viewer, id.toString()).contains("permission"));
+        } finally { MockBukkit.unmock(); }
+    }
+
     private String firstSeenLine(ServerMock server, PlayerMock viewer, String target) throws Exception {
         while (viewer.nextMessage() != null) { }
         assertTrue(viewer.performCommand("seen " + target));
+        return awaitSeenLine(server, viewer);
+    }
+
+    private String awaitSeenLine(ServerMock server, PlayerMock viewer) throws Exception {
         for (int i = 0; i < 200; i++) {
             server.getScheduler().performTicks(1);
             Thread.sleep(10);

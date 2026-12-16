@@ -60,6 +60,7 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
     }
 
     private void showTargetSeen(CommandSender sender, PlaytimeRuntime runtime, String targetName) {
+        boolean canInspect = sender.hasPermission("enthusiastaff.inspect");
         UUID uuid = parseUuid(targetName);
         Player visible = uuid == null ? PublicPresence.visibleExact(sender, targetName) : null;
         UUID visibleMatch = visible == null ? null : visible.getUniqueId();
@@ -73,6 +74,24 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
                             : List.of(uuid);
                     var historyById = new java.util.LinkedHashMap<UUID, List<PlaytimeRepository.NameObservation>>();
                     for (UUID id : ids) historyById.put(id, runtime.repository().getPublicNameObservations(id));
+                    if (canInspect && visibleMatch == null && historyById.values().stream().allMatch(List::isEmpty)) {
+                        var fallback = staffHistory(runtime.repository(), uuid, targetName);
+                        Instant lastSeen = fallback.size() == UNIQUE_MATCH_COUNT
+                                ? historicalLastSeen(runtime.repository(), fallback.getFirst()) : null;
+                        deliver(sender, runtime, () -> {
+                            if (!sender.hasPermission("enthusiastaff.inspect") || fallback.isEmpty()
+                                    || (uuid != null && PublicPresence.visibleTo(sender, Bukkit.getPlayer(uuid)))) {
+                                sendResult(sender, runtime, targetName, historyById);
+                            } else if (fallback.size() > UNIQUE_MATCH_COUNT) {
+                                sender.sendMessage(PREFIX + "Staff history | Multiple players used " + targetName
+                                        + ". Use /seen <UUID>.");
+                            } else {
+                                var row = fallback.getFirst();
+                                sendSeen(sender, runtime, "Staff history | " + row.username(), lastSeen);
+                            }
+                        });
+                        return;
+                    }
                     if (visibleMatch != null && !historyById.containsKey(visibleMatch)) {
                         var history = runtime.repository().getPublicNameObservations(visibleMatch);
                         deliver(sender, runtime, () -> {
@@ -93,6 +112,22 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
         } catch (IllegalPluginAccessException exception) {
             if (plugin.isEnabled()) throw exception;
         }
+    }
+
+    private Instant historicalLastSeen(PlaytimeRepository repository, PlaytimeRepository.NameObservation row) {
+        return repository.getLastSeen(row.uuid()).filter(time -> time.isAfter(row.lastObserved()))
+                .orElse(row.lastObserved());
+    }
+
+    // Use only the matching name and timestamp. Do not enumerate non-public aliases.
+    private List<PlaytimeRepository.NameObservation> staffHistory(PlaytimeRepository repository,
+                                                                 UUID uuid, String name) throws java.sql.SQLException {
+        if (uuid != null) return repository.getNameObservations(uuid).stream().limit(1).toList();
+        var matches = new java.util.LinkedHashMap<UUID, PlaytimeRepository.NameObservation>();
+        for (var row : repository.findNameObservations(name)) {
+            matches.putIfAbsent(row.uuid(), row);
+        }
+        return List.copyOf(matches.values());
     }
 
     private UUID parseUuid(String target) {
