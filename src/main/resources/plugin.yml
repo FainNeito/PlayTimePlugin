@@ -1,6 +1,6 @@
 name: EnthusiaPlaytime
 main: org.enthusia.playtime.PlayTimePlugin
-version: 3.7.2
+version: 3.7.3
 api-version: '1.21'
 author: Enthusia
 description: Advanced playtime tracking with AFK detection, GUIs, leaderboards, admin tools, and PlaceholderAPI support.
@@ -43,7 +43,7 @@ permissions:
     description: Use /firstjoin.
   playtime.seen:
     default: false
-    description: Use /seen to check when players were last online.
+    description: View public /seen results. Staff with enthusiastaff.inspect can also see a historical fallback.
   playtime.admin.base:
     default: op
     description: Open admin GUI screens.

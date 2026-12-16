@@ -2,7 +2,13 @@
 
 ## Public presence privacy
 
-`/seen` uses the last confirmed public observation for every offline or concealed target. A hidden join, profile/name update, or quit cannot advance this timeline. When no public observation exists yet, it reports the same missing-record result whether the player is hidden or offline. The projection begins with new public observations; older mixed history remains in storage but does not seed it. The live online line uses current viewer visibility, checked again before the async result is delivered.
+Anyone with `playtime.seen` can run `/seen`. The public result uses the last confirmed public observation for every offline or concealed target. A hidden join, profile/name update, or quit cannot advance this timeline. When no public observation exists yet, it reports the same missing-record result whether the player is hidden or offline. The projection begins with new public observations; older mixed history remains in storage but does not seed it. The live online line uses current viewer visibility, checked again before the async result is delivered.
+
+### Staff fallback in 3.7.3
+
+If the query has no public result, a viewer with both `playtime.seen` and `enthusiastaff.inspect` can see a labeled staff history result. This history can include concealed sessions. Recheck both permissions at delivery. Match stored names case-insensitively or accept a UUID, disambiguate reused names, and use the later of the matching observation and the account's lifetime last-seen timestamp. Return no private alias list. This read never populates the public timeline. A player with no PlayTime name record will still have no result by name.
+
+The regression test first reproduced the missing historical result and then a stale timestamp when a logout followed the profile observation. It also covers permission revocation during lookup, ambiguity, unknown players, UUIDs, and public data taking priority.
 
 Player suggestions for `/seen`, `/firstjoin`, and `/playtime` require the corresponding command permission and omit targets hidden by Staff Mode, vanish metadata, or Bukkit visibility. `/playtime` only suggests other players with `playtime.others`. Stored playtime for permitted users and historical first-join dates are not a presence check.
 
