@@ -1,7 +1,6 @@
 package org.enthusia.playtime.gui;
 
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -48,7 +47,7 @@ public final class PlaytimeMainGui implements PlaytimeGui {
         this.slotLeaderboard = footer + 3;
         this.slotClose = footer + 5;
         this.inventory = Bukkit.createInventory(new PlaytimeGuiHolder(this), rows * 9,
-                ChatColor.DARK_AQUA + "Your Playtime");
+                PlayerPalette.TITLE + "Your Playtime");
         render();
     }
 
@@ -63,26 +62,26 @@ public final class PlaytimeMainGui implements PlaytimeGui {
 
         ItemStack statsItem = runtime != null ? runtime.headCache().createHead(viewer.getUniqueId()) : new ItemStack(Material.PLAYER_HEAD);
         ItemMeta statsMeta = statsItem.getItemMeta();
-        statsMeta.setDisplayName(ChatColor.GOLD + viewer.getName() + ChatColor.YELLOW + "'s playtime");
+        statsMeta.setDisplayName(PlayerPalette.CREAM + viewer.getName() + PlayerPalette.LIGHT_GOLD + "'s playtime");
 
         List<String> lore = new ArrayList<>();
         if (optional.isEmpty()) {
             if (runtime != null && runtime.readService().isLoading()) {
                 runtime.counters().guiLoadingRenders.increment();
-                lore.add(ChatColor.YELLOW + "Refreshing cached playtime...");
+                lore.add(PlayerPalette.LIGHT_GOLD + "Refreshing cached playtime...");
                 scheduleRefresh();
             } else {
-                lore.add(ChatColor.RED + "No playtime recorded yet.");
+                lore.add(PlayerPalette.WARM + "No playtime recorded yet.");
             }
         } else {
             PlaytimeSnapshot snapshot = optional.get();
-            lore.add(ChatColor.GRAY + "Total: " + ChatColor.AQUA + TimeFormats.formatMinutes(snapshot.totalMinutes));
-            lore.add(ChatColor.GRAY + "Active: " + ChatColor.GREEN + TimeFormats.formatMinutes(snapshot.activeMinutes));
-            lore.add(ChatColor.GRAY + "AFK: " + ChatColor.RED + TimeFormats.formatMinutes(snapshot.afkMinutes));
+            lore.add(PlayerPalette.CREAM + "Total: " + PlayerPalette.GOLD + TimeFormats.formatMinutes(snapshot.totalMinutes));
+            lore.add(PlayerPalette.CREAM + "Active: " + PlayerPalette.LIGHT_GOLD + TimeFormats.formatMinutes(snapshot.activeMinutes));
+            lore.add(PlayerPalette.CREAM + "AFK: " + PlayerPalette.WARM + TimeFormats.formatMinutes(snapshot.afkMinutes));
         }
         lore.add("");
-        lore.add(ChatColor.YELLOW + "Use the book below");
-        lore.add(ChatColor.YELLOW + "to view leaderboards.");
+        lore.add(PlayerPalette.LIGHT_GOLD + "Use the book below");
+        lore.add(PlayerPalette.LIGHT_GOLD + "to view leaderboards.");
         statsMeta.setLore(lore);
         statsMeta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         statsItem.setItemMeta(statsMeta);
@@ -90,11 +89,11 @@ public final class PlaytimeMainGui implements PlaytimeGui {
 
         ItemStack leaderboard = new ItemStack(Material.BOOK);
         ItemMeta leaderboardMeta = leaderboard.getItemMeta();
-        leaderboardMeta.setDisplayName(ChatColor.AQUA + "Leaderboards");
+        leaderboardMeta.setDisplayName(PlayerPalette.GOLD + "Leaderboards");
         leaderboardMeta.setLore(List.of(
-                ChatColor.GRAY + "View top players by playtime.",
+                PlayerPalette.CREAM + "View top players by playtime.",
                 "",
-                ChatColor.YELLOW + "Left-click: " + ChatColor.WHITE + "Total, all time"
+                PlayerPalette.LIGHT_GOLD + "Left-click: " + PlayerPalette.CREAM + "Total, all time"
         ));
         leaderboardMeta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         leaderboard.setItemMeta(leaderboardMeta);
@@ -102,7 +101,7 @@ public final class PlaytimeMainGui implements PlaytimeGui {
 
         ItemStack close = new ItemStack(Material.BARRIER);
         ItemMeta closeMeta = close.getItemMeta();
-        closeMeta.setDisplayName(ChatColor.RED + "Close");
+        closeMeta.setDisplayName(PlayerPalette.WARM + "Close");
         close.setItemMeta(closeMeta);
         inventory.setItem(slotClose, close);
     }
