@@ -76,7 +76,7 @@ public final class LeaderboardGui implements PlaytimeGui {
         int maxPage = runtime == null ? FIRST_PAGE : runtime.readService().maxLeaderboardPages();
         this.page = Math.max(FIRST_PAGE, Math.min(page, maxPage));
         this.inventory = Bukkit.createInventory(new PlaytimeGuiHolder(this), rows * 9,
-                ChatColor.DARK_AQUA + "Playtime Leaderboard");
+                PlayerPalette.TITLE + "Playtime Leaderboard");
         render();
     }
 
@@ -126,14 +126,14 @@ public final class LeaderboardGui implements PlaytimeGui {
     private void renderFooter() {
         if (page > FIRST_PAGE) {
             inventory.setItem(slotPrevPage, namedItem(Material.ARROW,
-                    ChatColor.YELLOW + "Previous page (" + (page - 1) + ")"));
+                    PlayerPalette.LIGHT_GOLD + "Previous page (" + (page - 1) + ")"));
         }
         if (hasNextPage) {
             inventory.setItem(slotNextPage, namedItem(Material.ARROW,
-                    ChatColor.YELLOW + "Next page (" + (page + 1) + ")"));
+                    PlayerPalette.LIGHT_GOLD + "Next page (" + (page + 1) + ")"));
         }
-        inventory.setItem(slotBack, namedItem(Material.OAK_DOOR, ChatColor.AQUA + "Back to main menu"));
-        inventory.setItem(slotClose, namedItem(Material.BARRIER, ChatColor.RED + "Close"));
+        inventory.setItem(slotBack, namedItem(Material.OAK_DOOR, PlayerPalette.GOLD + "Back to main menu"));
+        inventory.setItem(slotClose, namedItem(Material.BARRIER, PlayerPalette.WARM + "Close"));
     }
 
     private ItemStack namedItem(Material material, String displayName) {
@@ -174,16 +174,16 @@ public final class LeaderboardGui implements PlaytimeGui {
             case METRIC_AFK -> Material.RED_DYE;
             default -> Material.EXPERIENCE_BOTTLE;
         };
-        ChatColor color = switch (metric) {
-            case METRIC_ACTIVE -> ChatColor.GREEN;
-            case METRIC_AFK -> ChatColor.RED;
-            default -> ChatColor.GOLD;
+        String color = switch (metric) {
+            case METRIC_ACTIVE -> PlayerPalette.LIGHT_GOLD;
+            case METRIC_AFK -> PlayerPalette.WARM;
+            default -> PlayerPalette.GOLD;
         };
 
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName((this.metric.equals(metric) ? ChatColor.BOLD.toString() : "") + color + niceMetric(metric));
-        meta.setLore(List.of(this.metric.equals(metric) ? ChatColor.GREEN + "Selected" : ChatColor.YELLOW + "Click to sort by " + niceMetric(metric) + "."));
+        meta.setDisplayName(color + (this.metric.equals(metric) ? ChatColor.BOLD.toString() : "") + niceMetric(metric));
+        meta.setLore(List.of(this.metric.equals(metric) ? PlayerPalette.GOLD + "Selected" : PlayerPalette.CREAM + "Click to sort by " + niceMetric(metric) + "."));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
         return item;
@@ -199,8 +199,8 @@ public final class LeaderboardGui implements PlaytimeGui {
 
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName((this.range.equals(range) ? ChatColor.BOLD.toString() : "") + ChatColor.AQUA + niceRange(range));
-        meta.setLore(List.of(this.range.equals(range) ? ChatColor.GREEN + "Selected" : ChatColor.YELLOW + "Click to switch range."));
+        meta.setDisplayName(PlayerPalette.GOLD + (this.range.equals(range) ? ChatColor.BOLD.toString() : "") + niceRange(range));
+        meta.setLore(List.of(this.range.equals(range) ? PlayerPalette.GOLD + "Selected" : PlayerPalette.CREAM + "Click to switch range."));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
         return item;
@@ -220,11 +220,11 @@ public final class LeaderboardGui implements PlaytimeGui {
         PlaytimeRuntime runtime = plugin.runtime();
         ItemStack head = runtime != null ? runtime.headCache().createHead(entry.uuid) : new ItemStack(Material.PLAYER_HEAD);
         ItemMeta meta = head.getItemMeta();
-        meta.setDisplayName(ChatColor.AQUA + "#" + entry.rank + " " + resolveName(entry.uuid));
+        meta.setDisplayName(PlayerPalette.GOLD + "#" + entry.rank + " " + resolveName(entry.uuid));
         meta.setLore(List.of(
-                lineForMetric(METRIC_TOTAL, ChatColor.YELLOW, entry.totalMinutes),
-                lineForMetric(METRIC_ACTIVE, ChatColor.GREEN, entry.activeMinutes),
-                lineForMetric(METRIC_AFK, ChatColor.RED, entry.afkMinutes)
+                lineForMetric(METRIC_TOTAL, PlayerPalette.LIGHT_GOLD, entry.totalMinutes),
+                lineForMetric(METRIC_ACTIVE, PlayerPalette.LIGHT_GOLD, entry.activeMinutes),
+                lineForMetric(METRIC_AFK, PlayerPalette.WARM, entry.afkMinutes)
         ));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         head.setItemMeta(meta);
@@ -240,31 +240,31 @@ public final class LeaderboardGui implements PlaytimeGui {
 
         ItemStack book = new ItemStack(Material.BOOK);
         ItemMeta meta = book.getItemMeta();
-        meta.setDisplayName(ChatColor.AQUA + "Your stats - " + niceMetric(metric) + ", " + niceRange(range));
+        meta.setDisplayName(PlayerPalette.GOLD + "Your stats - " + niceMetric(metric) + ", " + niceRange(range));
         List<String> lore = new ArrayList<>();
-        lore.add(ChatColor.GRAY + "Rank: " + (selfEntry == null ? ChatColor.DARK_GRAY + "Not on this page" : ChatColor.YELLOW + "#" + selfEntry.rank));
+        lore.add(PlayerPalette.CREAM + "Rank: " + (selfEntry == null ? PlayerPalette.COPPER + "Not on this page" : PlayerPalette.LIGHT_GOLD + "#" + selfEntry.rank));
         if (loading) {
-            lore.add(ChatColor.YELLOW + "Refreshing cached stats...");
+            lore.add(PlayerPalette.LIGHT_GOLD + "Refreshing cached stats...");
         }
-        lore.add(lineForMetric(METRIC_TOTAL, ChatColor.YELLOW, totals.totalMinutes));
-        lore.add(lineForMetric(METRIC_ACTIVE, ChatColor.GREEN, totals.activeMinutes));
-        lore.add(lineForMetric(METRIC_AFK, ChatColor.RED, totals.afkMinutes));
+        lore.add(lineForMetric(METRIC_TOTAL, PlayerPalette.LIGHT_GOLD, totals.totalMinutes));
+        lore.add(lineForMetric(METRIC_ACTIVE, PlayerPalette.LIGHT_GOLD, totals.activeMinutes));
+        lore.add(lineForMetric(METRIC_AFK, PlayerPalette.WARM, totals.afkMinutes));
         lore.add("");
-        lore.add(ChatColor.DARK_GRAY + "Compare this with the heads above.");
+        lore.add(PlayerPalette.COPPER + "Compare this with the heads above.");
         meta.setLore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         book.setItemMeta(meta);
         return book;
     }
 
-    private String lineForMetric(String lineMetric, ChatColor valueColor, long minutes) {
+    private String lineForMetric(String lineMetric, String valueColor, long minutes) {
         boolean highlighted = this.metric.equals(lineMetric);
         String prefix = switch (lineMetric) {
             case METRIC_ACTIVE -> "Active";
             case METRIC_AFK -> "AFK";
             default -> "Total";
         };
-        return (highlighted ? ChatColor.BOLD.toString() : "") + ChatColor.GRAY + prefix + ": " + valueColor + TimeFormats.formatMinutes(minutes);
+        return PlayerPalette.CREAM + (highlighted ? ChatColor.BOLD.toString() : "") + prefix + ": " + valueColor + TimeFormats.formatMinutes(minutes);
     }
 
     private String resolveName(UUID uuid) {
@@ -285,8 +285,8 @@ public final class LeaderboardGui implements PlaytimeGui {
     private ItemStack loadingItem() {
         ItemStack item = new ItemStack(Material.CLOCK);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.YELLOW + "Loading leaderboard...");
-        meta.setLore(List.of(ChatColor.GRAY + "Cached data is being refreshed."));
+        meta.setDisplayName(PlayerPalette.LIGHT_GOLD + "Loading leaderboard...");
+        meta.setLore(List.of(PlayerPalette.CREAM + "Cached data is being refreshed."));
         item.setItemMeta(meta);
         return item;
     }
