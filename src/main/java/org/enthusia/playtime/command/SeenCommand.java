@@ -74,14 +74,30 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
                             : List.of(uuid);
                     var historyById = new java.util.LinkedHashMap<UUID, List<PlaytimeRepository.NameObservation>>();
                     for (UUID id : ids) historyById.put(id, runtime.repository().getPublicNameObservations(id));
-                    if (canInspect && visibleMatch == null && historyById.values().stream().allMatch(List::isEmpty)) {
+                    boolean missing = visibleMatch == null && historyById.values().stream().allMatch(List::isEmpty);
+                    if (missing) {
+                        for (var row : runtime.repository().findLegacySeen(uuid, targetName)) {
+                            historyById.put(row.uuid(), List.of(row));
+                        }
+                    }
+                    boolean joinedOnly = missing && historyById.values().stream().allMatch(List::isEmpty)
+                            && runtime.repository().hasJoinWithoutPublicHistory(uuid, targetName,
+                                    uuid == null ? runtime.headCache().findUuidByName(targetName) : null);
+                    Runnable result = () -> {
+                        if (joinedOnly && !(uuid != null && PublicPresence.visibleTo(sender, Bukkit.getPlayer(uuid)))) {
+                            sender.sendMessage(PREFIX + targetName + " has joined SMP. Last public activity unavailable.");
+                        } else {
+                            sendResult(sender, runtime, targetName, historyById);
+                        }
+                    };
+                    if (canInspect && missing) {
                         var fallback = staffHistory(runtime.repository(), uuid, targetName);
                         Instant lastSeen = fallback.size() == UNIQUE_MATCH_COUNT
                                 ? historicalLastSeen(runtime.repository(), fallback.getFirst()) : null;
                         deliver(sender, runtime, () -> {
                             if (!sender.hasPermission("enthusiastaff.inspect") || fallback.isEmpty()
                                     || (uuid != null && PublicPresence.visibleTo(sender, Bukkit.getPlayer(uuid)))) {
-                                sendResult(sender, runtime, targetName, historyById);
+                                result.run();
                             } else if (fallback.size() > UNIQUE_MATCH_COUNT) {
                                 sender.sendMessage(PREFIX + "Staff history | Multiple players used " + targetName
                                         + ". Use /seen <UUID>.");
@@ -102,7 +118,7 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
                             sendResult(sender, runtime, targetName, historyById);
                         });
                     } else {
-                        deliver(sender, runtime, () -> sendResult(sender, runtime, targetName, historyById));
+                        deliver(sender, runtime, result);
                     }
                 } catch (Exception failure) {
                     plugin.getLogger().log(java.util.logging.Level.WARNING, "Failed to load username history", failure);

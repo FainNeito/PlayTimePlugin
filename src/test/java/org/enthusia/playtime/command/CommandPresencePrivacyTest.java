@@ -104,6 +104,47 @@ class CommandPresencePrivacyTest {
         } finally { MockBukkit.unmock(); }
     }
 
+    @Test void ordinaryMemberCanFindLegacySmpJoinButNotPrivateUpdates() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        try {
+            PlayTimePlugin plugin = MockBukkit.load(PlayTimePlugin.class);
+            PlayerMock viewer = server.addPlayer("Member");
+            viewer.addAttachment(plugin, "enthusiastaff.inspect", false);
+            var repo = plugin.runtime().repository();
+            var id = java.util.UUID.randomUUID();
+            var old = Instant.parse("2026-11-22T21:19:00Z");
+            repo.batchRecordJoins(List.of(new org.enthusia.playtime.data.PlaytimeRepository.JoinRecord(id, old)));
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(id, "SonOfBlood", null, old)));
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(java.util.UUID.randomUUID(), "Public", null,
+                    Instant.parse("2026-12-11T09:00:00Z"), true)));
+            repo.initSchema();
+            assertTrue(viewer.hasPermission("playtime.seen"));
+            for (String key : List.of("sonofblood", id.toString())) {
+                String line = firstSeenLine(server, viewer, key);
+                assertTrue(line.contains("SonOfBlood") && line.contains("Last seen") && !line.contains("Staff history"), line);
+            }
+            var hidden = Instant.parse("2026-12-20T21:19:00Z");
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(id, "PrivateAlias", null, hidden)));
+            repo.recordLastSeen(id, hidden);
+            var concealed = java.util.UUID.randomUUID();
+            repo.batchRecordJoins(List.of(new org.enthusia.playtime.data.PlaytimeRepository.JoinRecord(concealed, hidden)));
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(concealed, "HiddenOnly", null, hidden)));
+            repo.initSchema();
+            for (String key : List.of("HiddenOnly", concealed.toString())) {
+                String result = firstSeenLine(server, viewer, key);
+                assertTrue(result.contains("has joined") && !result.contains("Dec 20") && !result.contains("online"), result);
+            }
+            var onlyJoin = java.util.UUID.randomUUID();
+            repo.batchRecordJoins(List.of(new org.enthusia.playtime.data.PlaytimeRepository.JoinRecord(onlyJoin, old)));
+            assertTrue(firstSeenLine(server, viewer, onlyJoin.toString()).contains("has joined"));
+            assertTrue(firstSeenLine(server, viewer, "PrivateAlias").contains("No public last-seen record"));
+            assertTrue(firstSeenLine(server, viewer, "SonOfBlood").contains("Nov 22"));
+            assertTrue(firstSeenLine(server, viewer, id.toString()).contains("SonOfBlood"));
+            repo.batchUpsertPlayerProfiles(List.of(new PlayerProfile(id, "PublicAgain", null, hidden.plusSeconds(60), true)));
+            assertTrue(firstSeenLine(server, viewer, id.toString()).contains("PublicAgain"));
+        } finally { MockBukkit.unmock(); }
+    }
+
     @Test void historicalFallbackRequiresInspectAndNeverReplacesPublicResults() throws Exception {
         ServerMock server = MockBukkit.mock();
         try {
