@@ -108,9 +108,78 @@ public final class PlaytimeRepository {
                 statement.execute(dialect.joinsLogIndexes());
                 statement.execute(dialect.playerProfilesIndexes());
                 ensureLastSeenColumn(connection, statement);
+                snapshotLegacySeen(connection, statement);
             }
             return null;
         });
+    }
+
+    // Freeze one pre-tracking result per joined player. Never advance it from private updates.
+    private void snapshotLegacySeen(Connection connection, Statement statement) throws SQLException {
+        statement.execute("""
+                CREATE TABLE IF NOT EXISTS legacy_seen (
+                  player_uuid VARCHAR(36) NOT NULL PRIMARY KEY,
+                  username VARCHAR(64) NOT NULL,
+                  last_seen TIMESTAMP NOT NULL
+                )
+                """);
+        statement.execute("""
+                CREATE TABLE IF NOT EXISTS seen_tracking_start (
+                  id INTEGER PRIMARY KEY, started_at TIMESTAMP NOT NULL
+                )
+                """);
+        String insert = dialect == SqlDialect.SQLITE ? "INSERT OR IGNORE" : "INSERT IGNORE";
+        try (var start = connection.prepareStatement(insert + " INTO seen_tracking_start (id, started_at) VALUES (1, ?)")) {
+            start.setTimestamp(1, Timestamp.from(Instant.now()));
+            start.executeUpdate();
+        }
+        statement.executeUpdate("""
+                %s INTO legacy_seen (player_uuid, username, last_seen)
+                SELECT p.player_uuid, p.username,
+                       CASE WHEN l.last_seen > p.last_seen THEN l.last_seen ELSE p.last_seen END
+                FROM player_profiles p JOIN lifetime_agg l ON l.player_uuid = p.player_uuid
+                CROSS JOIN (SELECT MIN(started_at) AS cutoff FROM (
+                    SELECT started_at FROM seen_tracking_start
+                    UNION ALL SELECT MIN(first_observed) FROM public_name_history
+                ) tracking_dates) tracking
+                WHERE p.last_seen < tracking.cutoff AND l.last_join < tracking.cutoff
+                  AND (l.last_seen IS NULL OR l.last_seen < tracking.cutoff)
+                  AND NOT EXISTS (SELECT 1 FROM public_name_history h WHERE h.player_uuid = p.player_uuid)
+                """.formatted(insert));
+    }
+
+    public List<NameObservation> findLegacySeen(UUID uuid, String name) throws SQLException {
+        String filter = uuid == null ? "LOWER(s.username) = LOWER(?)" : "s.player_uuid = ?";
+        try (Connection connection = provider.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT s.player_uuid, s.username, s.last_seen, s.last_seen FROM legacy_seen s
+                     WHERE %s AND NOT EXISTS (
+                         SELECT 1 FROM public_name_history h WHERE h.player_uuid = s.player_uuid
+                     ) ORDER BY s.last_seen DESC, s.player_uuid
+                     """.formatted(filter))) {
+            statement.setString(1, uuid == null ? name : uuid.toString());
+            return readNameObservations(statement);
+        }
+    }
+
+    // Confirm membership only. Never return a hidden name, session time, or UUID mapping.
+    public boolean hasJoinWithoutPublicHistory(UUID uuid, String name, UUID cachedId) throws SQLException {
+        String filter = uuid != null ? "l.player_uuid = ?"
+                : "(LOWER(p.username) = LOWER(?) OR (p.player_uuid IS NULL AND l.player_uuid = ?))";
+        try (Connection connection = provider.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT 1 FROM lifetime_agg l LEFT JOIN player_profiles p ON p.player_uuid = l.player_uuid
+                     WHERE %s
+                       AND NOT EXISTS (SELECT 1 FROM public_name_history h WHERE h.player_uuid = l.player_uuid)
+                       AND NOT EXISTS (SELECT 1 FROM legacy_seen s WHERE s.player_uuid = l.player_uuid)
+                     LIMIT 1
+                     """.formatted(filter))) {
+            statement.setString(1, uuid == null ? name : uuid.toString());
+            if (uuid == null) statement.setString(2, cachedId == null ? null : cachedId.toString());
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next();
+            }
+        }
     }
 
     public java.util.Set<UUID> loadKnownPlayerIdsStrict() throws SQLException {

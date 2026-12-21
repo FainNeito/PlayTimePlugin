@@ -109,7 +109,7 @@ The plugin also records last-seen times. Where the `playtime.seen` permission is
 /seen <player>
 ```
 
-reports whether the player is online or, if offline, their last recorded time and how long ago it was. This permission is not granted to ordinary players by default.
+reports whether the player is online or, if offline, their last recorded time and how long ago it was. Everyone has this permission by default. For older accounts, a frozen historical time may be available. When only a join can be confirmed, the command reports that the player has joined without guessing a time.
 
 ## Commands
 

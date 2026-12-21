@@ -2,7 +2,15 @@
 
 ## Public presence privacy
 
-Anyone with `playtime.seen` can run `/seen`. The public result uses the last confirmed public observation for every offline or concealed target. A hidden join, profile/name update, or quit cannot advance this timeline. When no public observation exists yet, it reports the same missing-record result whether the player is hidden or offline. The projection begins with new public observations; older mixed history remains in storage but does not seed it. The live online line uses current viewer visibility, checked again before the async result is delivered.
+### Member access in 3.7.4
+
+Make /seen available by default and resolve returning and inactive SMP accounts without granting staff inspection. Prefer live visible players and confirmed public observations. Recheck command access and visibility at delivery.
+
+At schema initialization, snapshot one stored profile and the later profile or lifetime timestamp for joined accounts predating both the earliest public observation and the first migration run. Historical visibility was not recorded, so this is an inference and may include a previously concealed session. Keep this snapshot separate from public_name_history. Never refresh it from later hidden sessions. A verified public history supersedes the snapshot.
+
+For remaining exact profiles or UUIDs with lifetime records, confirm membership only. Cached names may resolve missing profiles. Do not associate a new concealed alias with a public or legacy identity. Without any stored or cached name, use the UUID. Staff inspection remains separately permissioned.
+
+Regression evidence: a regular member initially failed the permission check, then saw the missing-record error for SonOfBlood after the permission fix alone. A second failing case covered join-only records. CommandPresencePrivacyTest exercises lookup by name and UUID, repeated initialization, private updates, and replacement by verified public observations.
 
 ### Staff fallback in 3.7.3
 
