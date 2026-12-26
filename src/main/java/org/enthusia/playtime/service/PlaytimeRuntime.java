@@ -439,14 +439,31 @@ public final class PlaytimeRuntime implements AutoCloseable {
         }, period, period);
     }
 
+    static String pauseText(long seconds) {
+        String time = seconds >= 3600
+                ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                : String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+        return "AFK " + time + " • Active playtime paused";
+    }
+
     private void startActionBarTask() {
         if (!runtimeConfig.actionBar().enabled()) {
             return;
         }
         actionBarTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             long nowMillis = System.currentTimeMillis();
+            long nowNanos = monotonicNanos.getAsLong();
             for (Player player : Bukkit.getOnlinePlayers()) {
-                String message = activities.actionBarMessage(activities.getState(player.getUniqueId(), nowMillis));
+                UUID id = player.getUniqueId();
+                ActivityState state = activities.getState(id, nowMillis);
+                if (runtimeConfig.actionBar().showAfk()) {
+                    long seconds = accrualTracker.pausedSeconds(id, state, activities.getSuspiciousResetMarker(id), nowNanos);
+                    if (seconds >= 0) {
+                        player.sendActionBar(Component.text(pauseText(seconds), net.kyori.adventure.text.format.NamedTextColor.GOLD));
+                        continue;
+                    }
+                }
+                String message = activities.actionBarMessage(state);
                 if (message != null && !message.isBlank()) {
                     player.sendActionBar(Component.text(message));
                 }

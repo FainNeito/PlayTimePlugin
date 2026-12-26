@@ -23,6 +23,44 @@ class PlaytimeAccrualTrackerTest {
     private static final long SECOND = 1_000_000_000L;
 
     @Test
+    void pauseTimerSpansIdleAndAfkButResetsOnRecoveryAndReconnect() {
+        UUID id = UUID.randomUUID();
+        var tracker = new PlaytimeAccrualTracker(0, Map.of());
+        tracker.connect(id, 0, 1);
+        assertEquals(-1, tracker.pausedSeconds(id, ActivityState.ACTIVE, 1, 0));
+        assertEquals(0, tracker.pausedSeconds(id, ActivityState.IDLE, 1, SECOND));
+        assertEquals(245, tracker.pausedSeconds(id, ActivityState.AFK, 1, 246 * SECOND));
+        assertEquals(-1, tracker.pausedSeconds(id, ActivityState.ACTIVE, 1, 247 * SECOND));
+        assertEquals(0, tracker.pausedSeconds(id, ActivityState.SUSPICIOUS, 1, 248 * SECOND));
+        tracker.disconnect(id, 249 * SECOND);
+        tracker.connect(id, 301 * SECOND, 1);
+        assertEquals(0, tracker.pausedSeconds(id, ActivityState.IDLE, 1, 302 * SECOND));
+    }
+
+    @Test
+    void warningHonorsGraceAndDoesNotConsumeRecoveryMarker() {
+        UUID id = UUID.randomUUID();
+        var tracker = new PlaytimeAccrualTracker(1, Map.of());
+        tracker.connect(id, 0, 1);
+        assertEquals(-1, tracker.pausedSeconds(id, ActivityState.SUSPICIOUS, 1, SECOND));
+        assertEquals(1, tracker.sample(id, 60 * SECOND, ActivityState.SUSPICIOUS, 1).activeMinutes());
+        assertEquals(0, tracker.pausedSeconds(id, ActivityState.SUSPICIOUS, 1, 60 * SECOND));
+        tracker.disconnect(id, 60 * SECOND);
+        tracker.connect(id, 80 * SECOND, 1);
+        assertEquals(0, tracker.pausedSeconds(id, ActivityState.ACTIVE, 1, 80 * SECOND));
+        assertEquals(-1, tracker.pausedSeconds(id, ActivityState.ACTIVE, 2, 81 * SECOND));
+        assertEquals(1, tracker.snapshot().get(id).suspiciousStreak());
+        assertEquals(1, tracker.sample(id, 140 * SECOND, ActivityState.ACTIVE, 2).activeMinutes());
+    }
+
+    @Test
+    void pauseTextShowsElapsedTimeIncludingHours() {
+        assertEquals("AFK 00:00 • Active playtime paused", PlaytimeRuntime.pauseText(0));
+        assertEquals("AFK 02:15 • Active playtime paused", PlaytimeRuntime.pauseText(135));
+        assertEquals("AFK 1:02:03 • Active playtime paused", PlaytimeRuntime.pauseText(3723));
+    }
+
+    @Test
     void joiningSecondsBeforeSampleDoesNotGrantFullMinute() {
         UUID uuid = UUID.randomUUID();
         PlaytimeAccrualTracker tracker = new PlaytimeAccrualTracker(10, Map.of());

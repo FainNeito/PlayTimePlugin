@@ -271,6 +271,8 @@ ux:
     enabled: true
     show-active: false
     show-idle: false
+    # Show the elapsed pause timer whenever active playtime is ineligible.
+    # This takes priority over individual idle/AFK/suspicious labels.
     show-afk: true
     show-suspicious: true
 
