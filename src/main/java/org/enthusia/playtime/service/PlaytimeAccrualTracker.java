@@ -119,6 +119,32 @@ final class PlaytimeAccrualTracker {
         }
     }
 
+    /** Seconds in the current pause, or -1 while eligible. Never consume a recovery marker here. */
+    long pausedSeconds(UUID id, ActivityState observed, long marker, long nowNanos) {
+        synchronized (lock) {
+            PlayerAccrual state = players.get(id);
+            if (state == null || !state.connected) {
+                return -1;
+            }
+            boolean recovered = marker > state.processedResetMarker;
+            ActivityState effective = state.reconnectGuard && !recovered ? ActivityState.SUSPICIOUS : observed;
+            int streak = recovered ? 0 : state.suspiciousStreak;
+            boolean paused = switch (effective) {
+                case ACTIVE -> false;
+                case IDLE, AFK -> true;
+                case SUSPICIOUS -> streak >= maxCountedSuspiciousMinutes;
+            };
+            if (!paused) {
+                state.pauseStart = null;
+                return -1;
+            }
+            if (state.pauseStart == null) {
+                state.pauseStart = nowNanos;
+            }
+            return java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(nowNanos - state.pauseStart);
+        }
+    }
+
     Map<UUID, Snapshot> snapshot() {
         synchronized (lock) {
             Map<UUID, Snapshot> snapshot = new ConcurrentHashMap<>();
@@ -142,6 +168,7 @@ final class PlaytimeAccrualTracker {
     private void connectLocked(PlayerAccrual state, long nowNanos, Instant now, long resetMarker) {
         applyLegitimateReset(state, resetMarker);
         state.connected = true;
+        state.pauseStart = null;
         state.lastSampleNanos = nowNanos;
         state.lastSampleInstant = Objects.requireNonNull(now, "now");
         state.reconnectGuard = state.suspiciousStreak > ZERO_STREAK;
@@ -382,6 +409,7 @@ final class PlaytimeAccrualTracker {
 
     private static final class PlayerAccrual {
         private boolean connected;
+        private Long pauseStart;
         private long lastSampleNanos;
         private Instant lastSampleInstant = Instant.EPOCH;
         private ActivityState lastState = ActivityState.ACTIVE;
